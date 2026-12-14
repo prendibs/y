@@ -3,20 +3,23 @@
     Deploy r.json ke Azure dan tampilkan seluruh ARM outputs sebagai JSON.
 .DESCRIPTION
     Memerlukan Azure CLI (az). Jika belum login, skrip membuka login Azure.
-    Resource group baru dibuat di westus3. Template juga menetapkan westus3
-    untuk 10 akun Foundry S0 dan 10 proyek. Output berisi API key aktif
-    yang juga tersimpan dalam riwayat deployment Azure.
+    Skrip memilih subscription berawalan 1080-CSR dan resource group yang
+    sudah ada berawalan RG1. Jika ada beberapa pilihan, pilih nomornya.
+    Template menetapkan westus3 untuk 10 akun Foundry S0 dan 10 proyek.
+    Output berisi API key aktif yang juga tersimpan dalam riwayat deployment.
 .PARAMETER Name
     Awalan nama akun. Jika kosong, skrip membuat awalan yang konsisten
     untuk kombinasi subscription dan resource group yang sama.
 .PARAMETER ResourceGroup
-    Nama resource group tujuan. Default: rg-foundry.
+    Nama lengkap resource group yang sudah ada. Isi jika akun tidak dapat
+    melihat daftar grup. Jika kosong, skrip mencari nama berawalan RG1.
 .PARAMETER SubscriptionId
-    ID subscription tujuan. Jika kosong, gunakan subscription aktif Azure CLI.
+    ID subscription tujuan. Jika kosong, utamakan nama berawalan 1080-CSR.
+    Jika awalannya berbeda, pilih subscription dari daftar akun.
 .EXAMPLE
-    .\Deploy-Foundry.ps1
+    .\deploy.ps1
 .EXAMPLE
-    .\Deploy-Foundry.ps1 -ResourceGroup 'rg-ai-demo' -Name 'timdemo483'
+    .\deploy.ps1 -ResourceGroup 'RG1lod68300815'
 #>
 #requires -Version 5.1
 [CmdletBinding()]
@@ -25,7 +28,7 @@ param(
     [string] $Name,
 
     [ValidatePattern('\A[\w().-]{1,90}(?<!\.)\z')]
-    [string] $ResourceGroup = 'rg-foundry',
+    [string] $ResourceGroup,
 
     [ValidatePattern('\A[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z')]
     [string] $SubscriptionId
@@ -49,21 +52,72 @@ function Invoke-AzureCli {
     }
 }
 
-function Get-ActiveSubscriptionId {
-    $ErrorActionPreference = 'Continue'
-    $PSNativeCommandUseErrorActionPreference = $false
-    $id = & $az account show --query id --output tsv --only-show-errors 2>$null
-    if ($LASTEXITCODE -eq 0) { return ([string]$id).Trim() }
+function Get-EnabledSubscriptions {
+    $json = Invoke-AzureCli @('account', 'list', '--output', 'json', '--only-show-errors')
+    $accounts = ($json -join [Environment]::NewLine) | ConvertFrom-Json
+    $accounts | Where-Object { $_.state -eq 'Enabled' -and $_.id }
 }
 
-$activeId = Get-ActiveSubscriptionId
-if (-not $activeId) {
+function Select-AzureTarget {
+    param([object[]] $Options, [string] $Label, [switch] $RequireChoice)
+    if ($Options.Count -eq 1 -and -not $RequireChoice) { return $Options[0] }
+
+    $sorted = @($Options | Sort-Object -Property name, id)
+    for ($i = 0; $i -lt $sorted.Count; $i++) {
+        $item = $sorted[$i]
+        $displayName = $item.name
+        if ($Label -eq 'subscription') { $displayName += " ($($item.id))" }
+        Write-Host ("  [{0}] {1}" -f ($i + 1), $displayName)
+    }
+    $answer = Read-Host "Pilih nomor $Label (Enter untuk batal)"
+    $number = 0
+    if (-not [int]::TryParse($answer, [ref]$number) -or $number -lt 1 -or $number -gt $sorted.Count) {
+        throw "Pilihan $Label dibatalkan atau tidak valid. Deployment belum dimulai."
+    }
+    return $sorted[$number - 1]
+}
+
+try {
+    $subscriptions = @(Get-EnabledSubscriptions)
+} catch {
+    Write-Host "Daftar subscription belum bisa dibaca. $($_.Exception.Message)"
+    $subscriptions = @()
+}
+if ($subscriptions.Count -eq 0) {
     Write-Host 'Silakan login ke Azure untuk melanjutkan deployment.'
     Invoke-AzureCli @('login', '--output', 'none') | Out-Host
-    $activeId = Get-ActiveSubscriptionId
-    if (-not $activeId) { throw 'Login selesai, tetapi Azure CLI belum memiliki subscription aktif.' }
+    $subscriptions = @(Get-EnabledSubscriptions)
+    if ($subscriptions.Count -eq 0) { throw 'Akun yang login tidak memiliki subscription berstatus Enabled.' }
 }
-if (-not $SubscriptionId) { $SubscriptionId = $activeId }
+if ($SubscriptionId) {
+    $subscription = $subscriptions | Where-Object { $_.id -eq $SubscriptionId } | Select-Object -First 1
+    if (-not $subscription) { throw "Subscription $SubscriptionId tidak ditemukan di daftar subscription aktif akun ini." }
+} else {
+    $preferred = @($subscriptions | Where-Object { $_.name -like '1080-CSR*' })
+    if ($preferred.Count -gt 0) {
+        $subscription = Select-AzureTarget -Options $preferred -Label 'subscription'
+    } else {
+        Write-Host 'Awalan 1080-CSR tidak ditemukan. Pilih subscription untuk deployment ini.'
+        $subscription = Select-AzureTarget -Options $subscriptions -Label 'subscription' -RequireChoice
+    }
+}
+$SubscriptionId = $subscription.id
+$target = @('--subscription', $SubscriptionId, '--only-show-errors')
+Write-Host "Subscription: $($subscription.name) ($SubscriptionId)"
+
+if (-not $ResourceGroup) {
+    try {
+        $groupJson = Invoke-AzureCli (@('group', 'list', '--output', 'json') + $target)
+    } catch {
+        throw "Gagal membaca daftar resource group di '$($subscription.name)'. Jalankan lagi dengan -ResourceGroup diikuti nama lengkap RG1 dari portal atau lab. $($_.Exception.Message)"
+    }
+    $groups = ($groupJson -join [Environment]::NewLine) | ConvertFrom-Json
+    $matchingGroups = @($groups | Where-Object { $_.name -like 'RG1*' })
+    if ($matchingGroups.Count -eq 0) {
+        throw "Tidak ada resource group RG1* yang terlihat di '$($subscription.name)'. Periksa subscription atau berikan nama lengkap dari lab lewat -ResourceGroup."
+    }
+    $ResourceGroup = (Select-AzureTarget -Options $matchingGroups -Label 'resource group').name
+}
 
 if (-not $Name) {
     # Nama subdomain harus unik. Awalan yang stabil juga bisa dipakai saat mengulang deployment.
@@ -77,17 +131,7 @@ if (-not $Name) {
     }
 }
 
-$target = @('--subscription', $SubscriptionId, '--only-show-errors')
-Write-Host "Subscription $SubscriptionId | Resource group $ResourceGroup | Awalan $Name"
-$exists = Invoke-AzureCli (@('group', 'exists', '--name', $ResourceGroup, '--output', 'tsv') + $target)
-switch (([string]$exists).Trim()) {
-    'true'  { break }
-    'false' {
-        Write-Host "Membuat resource group $ResourceGroup di westus3..."
-        Invoke-AzureCli (@('group', 'create', '--name', $ResourceGroup, '--location', 'westus3', '--output', 'none') + $target) | Out-Host
-    }
-    default { throw "Azure CLI mengembalikan status resource group yang tidak dikenali: $exists" }
-}
+Write-Host "Resource group: $ResourceGroup | Awalan nama akun: $Name"
 
 $deploymentName = 'foundry-' + [guid]::NewGuid().ToString('N')
 Write-Host "Menunggu deployment $deploymentName selesai..."

@@ -1,15 +1,17 @@
 <#
 .SYNOPSIS
-    Deploy r.json ke Azure dan tampilkan seluruh ARM outputs sebagai JSON.
+    Deploy r.json ke Azure dan tampilkan seluruh ARM outputs sebagai JSON satu baris.
 .DESCRIPTION
     Memerlukan Azure CLI (az). Jika belum login, skrip membuka login Azure.
     Skrip memilih subscription berawalan 1080-CSR dan resource group yang
     sudah ada berawalan RG1. Jika ada beberapa pilihan, pilih nomornya.
     Template menetapkan westus3 untuk 10 akun Foundry S0 dan 10 proyek.
-    Output berisi API key aktif yang juga tersimpan dalam riwayat deployment.
+    Setelah berhasil, skrip menampilkan output di terminal sebagai satu baris
+    JSON ringkas. Output ini berisi API key aktif.
 .PARAMETER Name
-    Awalan nama akun. Jika kosong, skrip membuat awalan yang konsisten
-    untuk kombinasi subscription dan resource group yang sama.
+    Awalan lima huruf A-Z, ditulis dalam huruf kecil pada nama akun.
+    Jika kosong, skrip menghasilkan lima huruf yang sama setiap kali
+    subscription dan resource group yang sama digunakan.
 .PARAMETER ResourceGroup
     Nama lengkap resource group yang sudah ada. Isi jika akun tidak dapat
     melihat daftar grup. Jika kosong, skrip mencari nama berawalan RG1.
@@ -20,11 +22,13 @@
     .\deploy.ps1
 .EXAMPLE
     .\deploy.ps1 -ResourceGroup 'RG1lod68300815'
+.EXAMPLE
+    .\deploy.ps1 -Name 'dswgb'
 #>
 #requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidatePattern('\A[a-zA-Z0-9][a-zA-Z0-9-]{1,39}\z')]
+    [ValidatePattern('\A(?-i:[a-zA-Z]{5})\z')]
     [string] $Name,
 
     [ValidatePattern('\A[\w().-]{1,90}(?<!\.)\z')]
@@ -119,13 +123,17 @@ if (-not $ResourceGroup) {
     $ResourceGroup = (Select-AzureTarget -Options $matchingGroups -Label 'resource group').name
 }
 
-if (-not $Name) {
-    # Nama subdomain harus unik. Awalan yang stabil juga bisa dipakai saat mengulang deployment.
+if ($Name) {
+    $Name = $Name.ToLowerInvariant()
+} else {
+    # Awalan tetap sama saat deployment diulang di target yang sama.
     $scope = "$SubscriptionId/$ResourceGroup".ToLowerInvariant()
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         $hash = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($scope))
-        $Name = 'foundry-' + [BitConverter]::ToString($hash, 0, 8).Replace('-', '').ToLowerInvariant()
+        $alphabet = 'abcdefghijklmnopqrstuvwxyz'
+        $letters = foreach ($byte in $hash[0..4]) { $alphabet[$byte % 26] }
+        $Name = $letters -join ''
     } finally {
         $sha.Dispose()
     }
@@ -164,5 +172,6 @@ foreach ($account in $foundries) {
     }
 }
 
+$compactJson = ConvertTo-Json -InputObject $deployment.outputs -Depth 64 -Compress
 Write-Host "Deployment $deploymentName berhasil. Output berikut memuat API key aktif."
-ConvertTo-Json -InputObject $deployment.outputs -Depth 64
+$compactJson

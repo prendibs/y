@@ -24,7 +24,12 @@
       "[format('{0}-7', variables('baseName'))]",
       "[format('{0}-8', variables('baseName'))]",
       "[format('{0}-9', variables('baseName'))]",
-      "[format('{0}-10', variables('baseName'))]"
+      "[format('{0}-10', variables('baseName'))]",
+      "[format('{0}-11', variables('baseName'))]",
+      "[format('{0}-12', variables('baseName'))]",
+      "[format('{0}-13', variables('baseName'))]",
+      "[format('{0}-14', variables('baseName'))]",
+      "[format('{0}-15', variables('baseName'))]"
     ],
     "projectNames": [
       "[format('{0}-1-project', variables('baseName'))]",
@@ -36,7 +41,12 @@
       "[format('{0}-7-project', variables('baseName'))]",
       "[format('{0}-8-project', variables('baseName'))]",
       "[format('{0}-9-project', variables('baseName'))]",
-      "[format('{0}-10-project', variables('baseName'))]"
+      "[format('{0}-10-project', variables('baseName'))]",
+      "[format('{0}-11-project', variables('baseName'))]",
+      "[format('{0}-12-project', variables('baseName'))]",
+      "[format('{0}-13-project', variables('baseName'))]",
+      "[format('{0}-14-project', variables('baseName'))]",
+      "[format('{0}-15-project', variables('baseName'))]"
     ]
   },
   "resources": [
@@ -47,7 +57,7 @@
       "location": "[variables('location')]",
       "copy": {
         "name": "foundryAccounts",
-        "count": 10
+        "count": 15
       },
       "kind": "AIServices",
       "sku": {
@@ -70,7 +80,7 @@
       "location": "[variables('location')]",
       "copy": {
         "name": "projects",
-        "count": 10,
+        "count": 15,
         "mode": "Serial",
         "batchSize": 1
       },
@@ -87,7 +97,7 @@
     "foundries": {
       "type": "array",
       "copy": {
-        "count": 10,
+        "count": 15,
         "input": {
           "Name": "[variables('foundryNames')[copyIndex()]]",
           "api": "[listKeys(resourceId('Microsoft.CognitiveServices/accounts', variables('foundryNames')[copyIndex()]), '2025-06-01').key1]"

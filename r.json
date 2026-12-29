@@ -24,19 +24,9 @@
       "[format('{0}-7', variables('baseName'))]",
       "[format('{0}-8', variables('baseName'))]",
       "[format('{0}-9', variables('baseName'))]",
-      "[format('{0}-10', variables('baseName'))]"
-    ],
-    "projectNames": [
-      "[format('{0}-1-project', variables('baseName'))]",
-      "[format('{0}-2-project', variables('baseName'))]",
-      "[format('{0}-3-project', variables('baseName'))]",
-      "[format('{0}-4-project', variables('baseName'))]",
-      "[format('{0}-5-project', variables('baseName'))]",
-      "[format('{0}-6-project', variables('baseName'))]",
-      "[format('{0}-7-project', variables('baseName'))]",
-      "[format('{0}-8-project', variables('baseName'))]",
-      "[format('{0}-9-project', variables('baseName'))]",
-      "[format('{0}-10-project', variables('baseName'))]"
+      "[format('{0}-10', variables('baseName'))]",
+      "[format('{0}-11', variables('baseName'))]",
+      "[format('{0}-12', variables('baseName'))]"
     ]
   },
   "resources": [
@@ -47,7 +37,7 @@
       "location": "[variables('location')]",
       "copy": {
         "name": "foundryAccounts",
-        "count": 10
+        "count": 12
       },
       "kind": "AIServices",
       "sku": {
@@ -62,32 +52,13 @@
         "disableLocalAuth": false,
         "publicNetworkAccess": "Enabled"
       }
-    },
-    {
-      "type": "Microsoft.CognitiveServices/accounts/projects",
-      "apiVersion": "2025-06-01",
-      "name": "[format('{0}/{1}', variables('foundryNames')[copyIndex('projects')], variables('projectNames')[copyIndex('projects')])]",
-      "location": "[variables('location')]",
-      "copy": {
-        "name": "projects",
-        "count": 10,
-        "mode": "Serial",
-        "batchSize": 1
-      },
-      "dependsOn": [
-        "[resourceId('Microsoft.CognitiveServices/accounts', variables('foundryNames')[copyIndex('projects')])]"
-      ],
-      "identity": {
-        "type": "SystemAssigned"
-      },
-      "properties": {}
     }
   ],
   "outputs": {
     "foundries": {
       "type": "array",
       "copy": {
-        "count": 10,
+        "count": 12,
         "input": {
           "Name": "[variables('foundryNames')[copyIndex()]]",
           "api": "[listKeys(resourceId('Microsoft.CognitiveServices/accounts', variables('foundryNames')[copyIndex()]), '2025-06-01').key1]"
